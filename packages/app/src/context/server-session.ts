@@ -17,10 +17,10 @@ import { diffs as cleanDiffs, message as cleanMessage } from "@/utils/diffs"
 import { sessionNotFoundError } from "@/utils/server-errors"
 import { rootSession } from "@/utils/session-route"
 import { dropSessionCaches, pickSessionCacheEvictions, SESSION_CACHE_LIMIT } from "./global-sync/session-cache"
+import { includeSessionPart } from "./session-part-filter"
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const cmpMessage = (a: Message, b: Message) => a.time.created - b.time.created || cmp(a.id, b.id)
-const SKIP_PARTS = new Set(["patch", "step-start", "step-finish"])
 const initialMessagePageSize = 20
 const historyMessagePageSize = 200
 const sessionInfoLimit = 2_048
@@ -161,7 +161,10 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
   const removedMessages = new Map<string, Set<string>>()
   const deltaBases = new Map<string, { base: string; sessionID: string }>()
   const deleteMessageParts = (
-    cache: { part: Record<string, Part[] | undefined>; part_text_accum_delta: Record<string, string | undefined> },
+    cache: {
+      part: Record<string, Part[] | undefined>
+      part_text_accum_delta: Record<string, string | undefined>
+    },
     messageID: string,
   ) => {
     for (const part of cache.part[messageID] ?? []) {
@@ -299,7 +302,12 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
       clearOptimistic(sessionID, messageID)
       return
     }
-    items.set(messageID, { ...item, parts, confirmedParts, confirmedMessage: true })
+    items.set(messageID, {
+      ...item,
+      parts,
+      confirmedParts,
+      confirmedMessage: true,
+    })
   }
 
   const confirmOptimisticPart = (sessionID: string, messageID: string, part: Part) => {
@@ -464,7 +472,12 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
 
   const touch = (sessionID: string) =>
     evict(
-      pickSessionCacheEvictions({ seen, keep: sessionID, limit: SESSION_CACHE_LIMIT, preserve: protectedSessions() }),
+      pickSessionCacheEvictions({
+        seen,
+        keep: sessionID,
+        limit: SESSION_CACHE_LIMIT,
+        preserve: protectedSessions(),
+      }),
     )
 
   const fetchMessages = async (sessionID: string, limit: number, before?: string, onAttempt?: () => void) => {
@@ -516,9 +529,7 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
   ) => {
     for (const item of items) {
       if (!messageIDs.has(item.id)) continue
-      const fetched = load?.clearedMessageParts.has(item.id)
-        ? []
-        : item.part.filter((part) => !SKIP_PARTS.has(part.type))
+      const fetched = load?.clearedMessageParts.has(item.id) ? [] : item.part.filter(includeSessionPart)
       const fetchedIDs = new Set(fetched.map((part) => part.id))
       const pending = pendingParts.get(sessionID)?.get(item.id)
       const touched = new Set([...(load?.touchedParts.get(item.id) ?? []), ...(pending ?? [])])
@@ -539,7 +550,9 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
       for (const partID of load?.carriedDeltaParts.get(item.id) ?? []) {
         if (!fetchedIDs.has(partID)) touched.delete(partID)
       }
-      const parts = reconcileFetched(fetched, data.part[item.id] ?? [], { touched })
+      const parts = reconcileFetched(fetched, data.part[item.id] ?? [], {
+        touched,
+      })
       if (!parts.length) {
         orphanParts.get(sessionID)?.delete(item.id)
         setData(produce((draft) => deleteMessageParts(draft, item.id)))
@@ -662,7 +675,10 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
               ),
               part: merge(
                 page.part,
-                parents.map((parent) => ({ id: parent.message.id, part: parent.parts })),
+                parents.map((parent) => ({
+                  id: parent.message.id,
+                  part: parent.parts,
+                })),
               ),
             }
       const preserveUnfetched =
@@ -769,7 +785,10 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
         return
       }
       case "session.diff": {
-        const props = event.properties as { sessionID: string; diff: SnapshotFileDiff[] }
+        const props = event.properties as {
+          sessionID: string
+          diff: SnapshotFileDiff[]
+        }
         setData("session_diff", props.sessionID, reconcile(cleanDiffs(props.diff), { key: "file" }))
         return
       }
@@ -779,7 +798,10 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
         return
       }
       case "session.status": {
-        const props = event.properties as { sessionID: string; status: SessionStatus }
+        const props = event.properties as {
+          sessionID: string
+          status: SessionStatus
+        }
         setData("session_status", props.sessionID, reconcile(props.status))
         return
       }
@@ -816,7 +838,10 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
         return
       }
       case "message.removed": {
-        const props = event.properties as { sessionID: string; messageID: string }
+        const props = event.properties as {
+          sessionID: string
+          messageID: string
+        }
         const load = messageLoads.get(props.sessionID)
         load?.touchedMessages.add(props.messageID)
         load?.removedMessages.add(props.messageID)
@@ -845,7 +870,7 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
       }
       case "message.part.updated": {
         const part = (event.properties as { part: Part }).part
-        if (SKIP_PARTS.has(part.type)) return
+        if (!includeSessionPart(part)) return
         const messages = data.message[part.sessionID]
         const load = messageLoads.get(part.sessionID)
         const missing = !messages || !Binary.search(messages, part.messageID, (message) => message.id).found
@@ -902,7 +927,11 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
         return
       }
       case "message.part.removed": {
-        const props = event.properties as { sessionID: string; messageID: string; partID: string }
+        const props = event.properties as {
+          sessionID: string
+          messageID: string
+          partID: string
+        }
         // Part removal is event-only on the server, so its tombstone lasts until a later update or eviction.
         const pending = pendingParts.get(props.sessionID) ?? new Map<string, Set<string>>()
         const parts = pending.get(props.messageID) ?? new Set<string>()
@@ -964,7 +993,10 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
         const field = props.field as keyof (typeof parts)[number]
         const current = parts[result.index]?.[field]
         if (!deltaBases.has(props.partID) && typeof current === "string")
-          deltaBases.set(props.partID, { base: current, sessionID: props.sessionID })
+          deltaBases.set(props.partID, {
+            base: current,
+            sessionID: props.sessionID,
+          })
         setData(
           "part_text_accum_delta",
           props.partID,
@@ -975,9 +1007,8 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
           props.messageID,
           produce((draft) => {
             if (!draft) return
-            const part = draft[result.index]
-            const field = props.field as keyof typeof part
-            ;(part[field] as string) = ((part[field] as string | undefined) ?? "") + props.delta
+            const part = draft[result.index] as Record<string, unknown>
+            part[props.field] = ((part[props.field] as string | undefined) ?? "") + props.delta
           }),
         )
         return
@@ -1000,7 +1031,10 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
         return
       }
       case "permission.replied": {
-        const props = event.properties as { sessionID: string; requestID: string }
+        const props = event.properties as {
+          sessionID: string
+          requestID: string
+        }
         setData(
           "permission",
           props.sessionID,
@@ -1031,7 +1065,10 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
       }
       case "question.replied":
       case "question.rejected": {
-        const props = event.properties as { sessionID: string; requestID: string }
+        const props = event.properties as {
+          sessionID: string
+          requestID: string
+        }
         setData(
           "question",
           props.sessionID,
@@ -1073,7 +1110,7 @@ export function createServerSession(client: OpencodeClient, options?: { retry?: 
     optimistic: {
       add(input: { sessionID: string; message: Message; parts: Part[] }) {
         const parts = input.parts
-          .filter((part) => !!part?.id && !SKIP_PARTS.has(part.type))
+          .filter((part) => !!part?.id && includeSessionPart(part))
           .sort((a, b) => cmp(a.id, b.id))
         const load = messageLoads.get(input.sessionID)
         if (load?.clearedMessageParts.has(input.message.id)) {

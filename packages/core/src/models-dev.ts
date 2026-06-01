@@ -44,6 +44,105 @@ const Cost = Schema.Struct({
   ),
 })
 
+type FlexCost = NonNullable<Schema.Schema.Type<typeof Cost>>
+
+// OpenAI Flex pricing per 1M tokens from https://developers.openai.com/api/docs/pricing.
+// Keep the source precision here; the page rounds some values for display.
+const FLEX_PRICING: Record<string, FlexCost> = {
+  "gpt-5.6": {
+    input: 2.5,
+    output: 15,
+    cache_read: 0.25,
+    cache_write: 3.125,
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: 5,
+        output: 22.5,
+        cache_read: 0.5,
+        cache_write: 6.25,
+      },
+    ],
+  },
+  "gpt-5.6-sol": {
+    input: 2.5,
+    output: 15,
+    cache_read: 0.25,
+    cache_write: 3.125,
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: 5,
+        output: 22.5,
+        cache_read: 0.5,
+        cache_write: 6.25,
+      },
+    ],
+  },
+  "gpt-5.6-terra": {
+    input: 1.25,
+    output: 7.5,
+    cache_read: 0.125,
+    cache_write: 1.5625,
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: 2.5,
+        output: 11.25,
+        cache_read: 0.25,
+        cache_write: 3.125,
+      },
+    ],
+  },
+  "gpt-5.6-luna": {
+    input: 0.5,
+    output: 3,
+    cache_read: 0.05,
+    cache_write: 0.625,
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: 1,
+        output: 4.5,
+        cache_read: 0.1,
+        cache_write: 1.25,
+      },
+    ],
+  },
+  "gpt-5.5": {
+    input: 2.5,
+    output: 15,
+    cache_read: 0.25,
+    tiers: [{ tier: { type: "context", size: 272_000 }, input: 5, output: 22.5, cache_read: 0.5 }],
+  },
+  "gpt-5.5-pro": {
+    input: 15,
+    output: 90,
+  },
+  "gpt-5.4": {
+    input: 1.25,
+    output: 7.5,
+    // OpenAI's pricing page displays this as $0.13, but embeds the exact $0.125 rate.
+    cache_read: 0.125,
+    tiers: [{ tier: { type: "context", size: 272_000 }, input: 2.5, output: 11.25, cache_read: 0.25 }],
+  },
+  "gpt-5.4-mini": {
+    input: 0.375,
+    output: 2.25,
+    cache_read: 0.0375,
+  },
+  "gpt-5.4-nano": {
+    input: 0.1,
+    output: 0.625,
+    cache_read: 0.01,
+  },
+  "gpt-5.4-pro": {
+    input: 15,
+    output: 90,
+    tiers: [{ tier: { type: "context", size: 272_000 }, input: 30, output: 135 }],
+  },
+}
+
 const ReasoningOption = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("effort"),
@@ -136,6 +235,48 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/ModelsDev") {}
 
+function patchFlexPricing(data: Record<string, Provider>) {
+  const openai = data["openai"]
+  if (!openai) return data
+
+  const models = Object.fromEntries(
+    Object.entries(openai.models).map(([id, model]) => {
+      const pricing = FLEX_PRICING[id]
+      if (!pricing) return [id, model]
+
+      const existing = model.experimental?.modes?.["flex"]
+      const existingServiceTier = existing?.provider?.body?.["service_tier"]
+      if (existing?.cost && existingServiceTier === "flex") return [id, model]
+      if (existingServiceTier !== undefined && existingServiceTier !== "flex") return [id, model]
+
+      return [
+        id,
+        {
+          ...model,
+          experimental: {
+            ...model.experimental,
+            modes: {
+              ...model.experimental?.modes,
+              flex: {
+                ...existing,
+                cost: existing?.cost ?? pricing,
+                provider: {
+                  ...existing?.provider,
+                  body: {
+                    ...existing?.provider?.body,
+                    service_tier: "flex",
+                  },
+                },
+              },
+            },
+          },
+        },
+      ]
+    }),
+  )
+  return { ...data, openai: { ...openai, models } }
+}
+
 const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -210,9 +351,9 @@ const layer = Layer.effect(
 
     const populate = Effect.gen(function* () {
       const fromDisk = yield* loadFromDisk
-      if (fromDisk) return fromDisk
+      if (fromDisk) return patchFlexPricing(fromDisk)
       const snapshot = yield* loadSnapshot
-      if (snapshot) return snapshot
+      if (snapshot) return patchFlexPricing(snapshot)
       if (Flag.OPENCODE_DISABLE_MODELS_FETCH) return {}
       // Flock is cross-process: concurrent opencode CLIs can race on this cache file.
       const text = yield* Effect.scoped(
@@ -221,7 +362,7 @@ const layer = Layer.effect(
           return yield* fetchAndWrite()
         }),
       )
-      return JSON.parse(text) as Record<string, Provider>
+      return patchFlexPricing(JSON.parse(text) as Record<string, Provider>)
     }).pipe(Effect.withSpan("ModelsDev.populate"), Effect.orDie)
 
     const [cachedGet, invalidate] = yield* Effect.cachedInvalidateWithTTL(populate, Duration.infinity)

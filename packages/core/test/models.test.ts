@@ -69,6 +69,46 @@ const fixture2: Record<string, ModelsDev.Provider> = {
   },
 }
 
+const flexFixture: Record<string, ModelsDev.Provider> = {
+  openai: {
+    id: "openai",
+    name: "OpenAI",
+    env: ["OPENAI_API_KEY"],
+    models: {
+      "gpt-5.4": {
+        id: "gpt-5.4",
+        name: "GPT-5.4",
+        release_date: "2026-03-05",
+        attachment: true,
+        reasoning: true,
+        temperature: false,
+        tool_call: true,
+        cost: { input: 2.5, output: 15, cache_read: 0.25 },
+        limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+      },
+      "gpt-5.5": {
+        id: "gpt-5.5",
+        name: "GPT-5.5",
+        release_date: "2026-04-23",
+        attachment: true,
+        reasoning: true,
+        temperature: false,
+        tool_call: true,
+        cost: { input: 5, output: 30, cache_read: 0.5 },
+        limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+        experimental: {
+          modes: {
+            flex: {
+              cost: { input: 99, output: 99 },
+              provider: { body: { service_tier: "flex" } },
+            },
+          },
+        },
+      },
+    },
+  },
+}
+
 interface MockState {
   body: string
   status: number
@@ -138,6 +178,34 @@ describe("ModelsDev Service", () => {
       expect(result).toEqual(fixture)
       const final = yield* Ref.get(state)
       expect(final.calls).toEqual([])
+    }),
+  )
+
+  it.live("patches missing OpenAI Flex pricing without replacing existing Flex pricing", () =>
+    Effect.gen(function* () {
+      yield* writeCache(flexFixture)
+      const state = yield* Ref.make(initialState)
+      const result = yield* provided(state, ModelsDev.Service.use((s) => s.get()))
+      const gpt54 = result.openai.models["gpt-5.4"]
+      const gpt55 = result.openai.models["gpt-5.5"]
+
+      expect(gpt54.experimental?.modes?.flex).toEqual({
+        cost: {
+          input: 1.25,
+          output: 7.5,
+          cache_read: 0.125,
+          tiers: [
+            {
+              tier: { type: "context", size: 272_000 },
+              input: 2.5,
+              output: 11.25,
+              cache_read: 0.25,
+            },
+          ],
+        },
+        provider: { body: { service_tier: "flex" } },
+      })
+      expect(gpt55.experimental?.modes?.flex?.cost).toEqual({ input: 99, output: 99 })
     }),
   )
 

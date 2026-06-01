@@ -1422,6 +1422,18 @@ test("mode options and cost are derived from the base model", () => {
                 },
               },
             },
+            flex: {
+              cost: {
+                input: 1.25,
+                output: 7.5,
+                cache_read: 0.125,
+              },
+              provider: {
+                body: {
+                  service_tier: "flex",
+                },
+              },
+            },
             pro: {
               provider: {
                 body: {
@@ -1450,6 +1462,9 @@ test("mode options and cost are derived from the base model", () => {
     output: 22.5,
     cache: { read: 0.5, write: 0 },
   })
+  const flex = Provider.fromModelsDevProvider(provider).models["gpt-5.6-sol-flex"]
+  expect(flex.cost).toMatchObject({ input: 1.25, output: 7.5, cache: { read: 0.125 } })
+  expect(flex.options["serviceTier"]).toEqual("flex")
 })
 
 test("models.dev normalization fills required response fields", () => {

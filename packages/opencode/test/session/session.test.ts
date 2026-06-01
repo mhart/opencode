@@ -174,6 +174,12 @@ describe("step-finish token propagation via event", () => {
           reasoning: 200,
           cache: { read: 100, write: 50 },
         }
+        const metadata = {
+          openai: {
+            responseId: "resp_1",
+            serviceTier: "flex",
+          },
+        }
 
         const partInput = {
           id: PartID.ascending(),
@@ -181,6 +187,7 @@ describe("step-finish token propagation via event", () => {
           sessionID: info.id,
           type: "step-finish" as const,
           reason: "stop",
+          metadata,
           cost: 0.005,
           tokens,
         }
@@ -197,6 +204,7 @@ describe("step-finish token propagation via event", () => {
         expect(finish.tokens.cache.read).toBe(100)
         expect(finish.tokens.cache.write).toBe(50)
         expect(finish.cost).toBe(0.005)
+        expect(finish.metadata).toEqual(metadata)
         expect(receivedPart).not.toBe(partInput)
 
         yield* session.remove(info.id)

@@ -1323,6 +1323,58 @@ describe("session.compaction.process", () => {
   )
 
   itCompaction.instance(
+    "stores finish-step provider metadata on the persisted part",
+    () => {
+      const stub = llm()
+
+      stub.push(
+        Stream.make(
+          LLMEvent.textStart({ id: "txt-0" }),
+          LLMEvent.textDelta({ id: "txt-0", text: "done" }),
+          LLMEvent.textEnd({ id: "txt-0" }),
+          LLMEvent.stepFinish({
+            index: 0,
+            reason: "stop",
+            usage: basicUsage(),
+            providerMetadata: { openai: { responseId: "resp_1", serviceTier: "flex" } },
+          }),
+          LLMEvent.finish({
+            reason: "stop",
+            usage: basicUsage(),
+          }),
+        ),
+      )
+
+      return Effect.gen(function* () {
+        const ssn = yield* SessionNs.Service
+        const session = yield* ssn.create({})
+        yield* createUserMessage(session.id, "hi")
+        yield* createSummaryCompaction(session.id)
+
+        const msgs = yield* ssn.messages({ sessionID: session.id })
+        const parent = msgs.at(-1)?.info.id
+        expect(parent).toBeTruthy()
+        const result = yield* SessionCompaction.use.process({
+          parentID: parent!,
+          messages: msgs,
+          sessionID: session.id,
+          auto: false,
+        })
+
+        const all = yield* ssn.messages({ sessionID: session.id })
+        const assistant = all.find((m) => m.info.role === "assistant")
+        const finish = assistant?.parts.find(
+          (part): part is SessionV1.StepFinishPart => part.type === "step-finish",
+        )
+
+        expect(result).toBe("continue")
+        expect(finish?.metadata).toEqual({ openai: { responseId: "resp_1", serviceTier: "flex" } })
+      }).pipe(withCompaction({ llm: stub.llmLayer }))
+    },
+    { git: true },
+  )
+
+  itCompaction.instance(
     "does not allow tool calls while generating the summary",
     () => {
       const stub = llm()
