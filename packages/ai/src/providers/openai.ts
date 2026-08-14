@@ -7,6 +7,7 @@ import {
   ProviderID,
   ToolDefinition,
   mergeHttpOptions,
+  mergeProviderOptions,
   type ModelID,
   type OpenString,
 } from "../schema/index.js"
@@ -148,12 +149,19 @@ const config = ({
     ...(project === undefined ? {} : { "OpenAI-Project": project }),
     ...given,
   }
+  // Catalog mode bodies use wire-format service_tier; the Responses protocol lowers
+  // camelCase providerOptions.serviceTier. Accept either so flex/priority modes apply.
+  const serviceTier = providerOptions.serviceTier ?? body?.service_tier
+  const options =
+    serviceTier === undefined
+      ? providerOptions
+      : mergeProviderOptions(providerOptions, { openai: { serviceTier } })
   return {
     apiKey,
     baseURL,
     headers: Object.keys(headers).length === 0 ? undefined : headers,
     http: body === undefined ? undefined : { body },
-    providerOptions,
+    providerOptions: options,
     queryParams,
   }
 }

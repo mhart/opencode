@@ -93,9 +93,231 @@ function nativePackage(provider: SourceProvider, model?: SourceModel) {
   )
 }
 
+const usd = Money.USDPerMillionTokens.make
+
+// OpenAI Flex pricing per 1M tokens from https://developers.openai.com/api/docs/pricing.
+// Verified 2026-10-13. Keep exact 50%-of-Standard rates where the page rounds for display.
+const FLEX_PRICING: Record<string, NonNullable<SourceModel["cost"]>> = {
+  "gpt-6-astra": {
+    input: usd(5),
+    output: usd(25),
+    cache_read: usd(0.5),
+    cache_write: usd(6.25),
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: usd(10),
+        output: usd(37.5),
+        cache_read: usd(1),
+        cache_write: usd(12.5),
+      },
+    ],
+  },
+  "gpt-6.1-sol": {
+    input: usd(1),
+    output: usd(5),
+    cache_read: usd(0.05),
+    cache_write: usd(1.25),
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: usd(2),
+        output: usd(7.5),
+        cache_read: usd(0.1),
+        cache_write: usd(2.5),
+      },
+    ],
+  },
+  "gpt-6-sol": {
+    input: usd(1),
+    output: usd(5),
+    cache_read: usd(0.1),
+    cache_write: usd(1.25),
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: usd(2),
+        output: usd(7.5),
+        cache_read: usd(0.2),
+        cache_write: usd(2.5),
+      },
+    ],
+  },
+  "gpt-6-luna": {
+    input: usd(0.05),
+    output: usd(0.25),
+    cache_read: usd(0.005),
+    cache_write: usd(0.0625),
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: usd(0.1),
+        output: usd(0.375),
+        cache_read: usd(0.01),
+        cache_write: usd(0.125),
+      },
+    ],
+  },
+  "gpt-5.6-sol": {
+    input: usd(2),
+    output: usd(10),
+    cache_read: usd(0.2),
+    cache_write: usd(2.5),
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: usd(4),
+        output: usd(15),
+        cache_read: usd(0.4),
+        cache_write: usd(5),
+      },
+    ],
+  },
+  "gpt-5.6-terra": {
+    input: usd(1),
+    output: usd(6),
+    cache_read: usd(0.1),
+    cache_write: usd(1.25),
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: usd(2),
+        output: usd(9),
+        cache_read: usd(0.2),
+        cache_write: usd(2.5),
+      },
+    ],
+  },
+  "gpt-5.6-luna": {
+    input: usd(0.1),
+    output: usd(0.6),
+    cache_read: usd(0.01),
+    cache_write: usd(0.125),
+    tiers: [
+      {
+        tier: { type: "context", size: 272_000 },
+        input: usd(0.2),
+        output: usd(0.9),
+        cache_read: usd(0.02),
+        cache_write: usd(0.25),
+      },
+    ],
+  },
+  "gpt-5.5": {
+    input: usd(2.5),
+    output: usd(15),
+    cache_read: usd(0.25),
+    tiers: [{ tier: { type: "context", size: 272_000 }, input: usd(5), output: usd(22.5), cache_read: usd(0.5) }],
+  },
+  "gpt-5.5-pro": {
+    input: usd(15),
+    output: usd(90),
+  },
+  "gpt-5.4": {
+    input: usd(1.25),
+    output: usd(7.5),
+    // OpenAI displays $0.13; retain half of the $0.25 Standard cached-input rate.
+    cache_read: usd(0.125),
+    tiers: [{ tier: { type: "context", size: 272_000 }, input: usd(2.5), output: usd(11.25), cache_read: usd(0.25) }],
+  },
+  "gpt-5.4-mini": {
+    input: usd(0.375),
+    output: usd(2.25),
+    cache_read: usd(0.0375),
+  },
+  "gpt-5.4-nano": {
+    input: usd(0.1),
+    output: usd(0.625),
+    cache_read: usd(0.01),
+  },
+  "gpt-5.4-pro": {
+    input: usd(15),
+    output: usd(90),
+    tiers: [{ tier: { type: "context", size: 272_000 }, input: usd(30), output: usd(135) }],
+  },
+  "gpt-5.2": {
+    input: usd(0.875),
+    output: usd(7),
+    cache_read: usd(0.0875),
+  },
+  "gpt-5.1": {
+    input: usd(0.625),
+    output: usd(5),
+    cache_read: usd(0.0625),
+  },
+  "gpt-5": {
+    input: usd(0.625),
+    output: usd(5),
+    cache_read: usd(0.0625),
+  },
+  "gpt-5-mini": {
+    input: usd(0.125),
+    output: usd(1),
+    cache_read: usd(0.0125),
+  },
+  "gpt-5-nano": {
+    input: usd(0.025),
+    output: usd(0.2),
+    cache_read: usd(0.0025),
+  },
+  o3: {
+    input: usd(1),
+    output: usd(4),
+    cache_read: usd(0.25),
+  },
+  "o4-mini": {
+    input: usd(0.55),
+    output: usd(2.2),
+    cache_read: usd(0.1375),
+  },
+}
+
+function patchFlexPricing(input: Record<string, SourceProvider>): Record<string, SourceProvider> {
+  const openai = input["openai"]
+  if (!openai) return input
+
+  const models = Object.fromEntries(
+    Object.entries(openai.models).map(([id, model]) => {
+      const pricing = FLEX_PRICING[id]
+      if (!pricing) return [id, model]
+
+      const existing = model.experimental?.modes?.["flex"]
+      const existingServiceTier = existing?.provider?.body?.["service_tier"]
+      if (existing?.cost && existingServiceTier === "flex") return [id, model]
+      if (existingServiceTier !== undefined && existingServiceTier !== "flex") return [id, model]
+
+      return [
+        id,
+        {
+          ...model,
+          experimental: {
+            ...model.experimental,
+            modes: {
+              ...model.experimental?.modes,
+              flex: {
+                ...existing,
+                cost: existing?.cost ?? pricing,
+                provider: {
+                  ...existing?.provider,
+                  body: {
+                    ...existing?.provider?.body,
+                    service_tier: "flex",
+                  },
+                },
+              },
+            },
+          },
+        },
+      ]
+    }),
+  )
+  return { ...input, openai: { ...openai, models } }
+}
+
 function normalize(input: Record<string, SourceProvider>): readonly Snapshot[] {
+  const catalog = patchFlexPricing(input)
   const providers: Snapshot[] = []
-  for (const item of Object.values(input)) {
+  for (const item of Object.values(catalog)) {
     const providerID = Provider.ID.make(item.id)
     const packageName = nativePackage(item)
     const info = {
@@ -215,11 +437,20 @@ function modelInfo(
   const providerID = Provider.ID.make(provider.id)
   const resolved = nativePackage(provider, model)
   const pkg = model.provider?.npm || resolved !== nativePackage(provider) ? resolved : undefined
+  const body = input.request?.body ? { ...input.request.body } : undefined
   // Per model, so it never merges into a model that overrides to a different package.
-  const settings = {
+  const baseSettings = {
     ...(model.provider?.api ? { baseURL: model.provider.api } : {}),
     ...(resolved === "@opencode/ai/providers/openai-compatible" ? { provider: providerID } : {}),
   }
+  // Mode bodies use snake_case OpenAI wire fields (e.g. service_tier). The native
+  // OpenAI Responses path lowers serviceTier from providerOptions/settings, while
+  // HTTP transport also overlays body. Keep both so flex/priority modes work on
+  // either path (V1 camelCased body keys into provider options for the same reason).
+  const settings = Provider.mergeOverlay(
+    Object.keys(baseSettings).length === 0 ? undefined : baseSettings,
+    typeof body?.service_tier === "string" ? { serviceTier: body.service_tier } : undefined,
+  )
   return {
     id,
     modelID: Model.ID.make(model.id),
@@ -228,7 +459,7 @@ function modelInfo(
     compatibility: Model.compatibility(model.interleaved),
     family: model.family ? Model.Family.make(model.family) : undefined,
     package: pkg,
-    settings: Object.keys(settings).length === 0 ? undefined : settings,
+    settings,
     capabilities: {
       tools: model.tool_call,
       input: [...(model.modalities?.input ?? [])],
@@ -245,7 +476,7 @@ function modelInfo(
     enabled: true,
     limit: { context: model.limit.context, input: model.limit.input, output: model.limit.output },
     headers: input.request?.headers ? { ...input.request.headers } : undefined,
-    body: input.request?.body ? { ...input.request.body } : undefined,
+    body,
   }
 }
 

@@ -3,7 +3,7 @@ import { type AtLeastOne, type ProviderAuthOption } from "../route/auth-options.
 import type { Route, RouteDefaultsInput, CompactionOperations } from "../route/client.js"
 import { Endpoint } from "../route/endpoint.js"
 import type { ProviderPackage } from "../provider-package.js"
-import { ProviderConfigurationError, ProviderID, type ModelID } from "../schema/index.js"
+import { ProviderConfigurationError, ProviderID, mergeProviderOptions, type ModelID } from "../schema/index.js"
 import * as OpenAIChat from "../protocols/openai-chat.js"
 import * as OpenAIResponses from "../protocols/openai-responses.js"
 import { withOpenAIOptions, type OpenAIProviderOptionsInput } from "./openai-options.js"
@@ -156,12 +156,17 @@ const config = ({
   useDeploymentBasedUrls,
   ...providerOptions
 }: Settings): Config => {
+  const serviceTier = providerOptions.serviceTier ?? body?.service_tier
+  const options =
+    serviceTier === undefined
+      ? providerOptions
+      : mergeProviderOptions(providerOptions, { openai: { serviceTier } })
   const common = {
     apiKey,
     apiVersion,
     headers,
     http: body === undefined ? undefined : { body },
-    providerOptions,
+    providerOptions: options,
     queryParams,
     useDeploymentBasedUrls,
   }

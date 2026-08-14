@@ -479,7 +479,15 @@ function mapBodyToProviderOptions(model: RuntimeInfo, packageName: string) {
   const forceReasoning =
     ["@ai-sdk/openai", "@ai-sdk/azure", "@ai-sdk/amazon-bedrock/mantle"].includes(packageName) &&
     (pro || settings?.reasoningEffort !== undefined || settings?.reasoningSummary !== undefined)
-  const normalized = forceReasoning ? Provider.mergeOverlay(settings, { forceReasoning: true }) : settings
+  // OpenAI AI SDK reads camelCase provider options (serviceTier), not wire-format
+  // body keys. Promote service_tier from mode body overlays so flex/priority still
+  // apply when the request goes through the AI SDK language-model path.
+  const serviceTier =
+    typeof model.body?.service_tier === "string" && settings?.serviceTier === undefined
+      ? { serviceTier: model.body.service_tier }
+      : undefined
+  const withServiceTier = serviceTier ? Provider.mergeOverlay(settings, serviceTier) : settings
+  const normalized = forceReasoning ? Provider.mergeOverlay(withServiceTier, { forceReasoning: true }) : withServiceTier
   if (!pro) return { settings: normalized, body: model.body }
   const body = { ...model.body }
   delete body.reasoning

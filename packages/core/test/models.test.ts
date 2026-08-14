@@ -106,6 +106,123 @@ const fixture2 = {
   },
 }
 
+const flexFixture = {
+  openai: {
+    id: "openai",
+    name: "OpenAI",
+    env: ["OPENAI_API_KEY"],
+    npm: "@ai-sdk/openai",
+    models: {
+      "gpt-5.4": {
+        id: "gpt-5.4",
+        name: "GPT-5.4",
+        release_date: "2026-03-05",
+        attachment: true,
+        reasoning: true,
+        temperature: false,
+        tool_call: true,
+        cost: { input: 2.5, output: 15, cache_read: 0.25 },
+        limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+      },
+      "gpt-5.5": {
+        id: "gpt-5.5",
+        name: "GPT-5.5",
+        release_date: "2026-04-23",
+        attachment: true,
+        reasoning: true,
+        temperature: false,
+        tool_call: true,
+        cost: { input: 5, output: 30, cache_read: 0.5 },
+        limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+        experimental: {
+          modes: {
+            flex: {
+              cost: { input: 99, output: 99 },
+              provider: { body: { service_tier: "flex" } },
+            },
+          },
+        },
+      },
+      "gpt-6-astra": {
+        id: "gpt-6-astra",
+        name: "GPT-6 Astra",
+        release_date: "2026-09-04",
+        attachment: true,
+        reasoning: true,
+        temperature: false,
+        tool_call: true,
+        cost: { input: 10, output: 50, cache_read: 1, cache_write: 12.5 },
+        limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+      },
+      "gpt-6.1-sol": flexModel("gpt-6.1-sol", {
+        input: 2,
+        output: 10,
+        cache_read: 0.1,
+        cache_write: 2.5,
+        tiers: [
+          {
+            tier: { type: "context", size: 272_000 },
+            input: 4,
+            output: 15,
+            cache_read: 0.2,
+            cache_write: 5,
+          },
+        ],
+      }),
+      "gpt-6-sol": flexModel("gpt-6-sol", {
+        input: 2,
+        output: 10,
+        cache_read: 0.2,
+        cache_write: 2.5,
+        tiers: [
+          {
+            tier: { type: "context", size: 272_000 },
+            input: 4,
+            output: 15,
+            cache_read: 0.4,
+            cache_write: 5,
+          },
+        ],
+      }),
+      "gpt-6-luna": flexModel("gpt-6-luna", {
+        input: 0.1,
+        output: 0.5,
+        cache_read: 0.01,
+        cache_write: 0.125,
+        tiers: [
+          {
+            tier: { type: "context", size: 272_000 },
+            input: 0.2,
+            output: 0.75,
+            cache_read: 0.02,
+            cache_write: 0.25,
+          },
+        ],
+      }),
+      "gpt-5.2": flexModel("gpt-5.2", { input: 1.75, output: 14, cache_read: 0.175 }),
+      "gpt-5.1": flexModel("gpt-5.1", { input: 1.25, output: 10, cache_read: 0.125 }),
+      "gpt-5": flexModel("gpt-5", { input: 1.25, output: 10, cache_read: 0.125 }),
+      "gpt-5-mini": flexModel("gpt-5-mini", { input: 0.25, output: 2, cache_read: 0.025 }),
+      "gpt-5-nano": flexModel("gpt-5-nano", { input: 0.05, output: 0.4, cache_read: 0.005 }),
+      o3: flexModel("o3", { input: 2, output: 8, cache_read: 0.5 }),
+      "o4-mini": flexModel("o4-mini", { input: 1.1, output: 4.4, cache_read: 0.275 }),
+    },
+  },
+}
+
+function flexModel(id: string, cost: object) {
+  return {
+    id,
+    name: id,
+    release_date: "2026-09-22",
+    attachment: false,
+    reasoning: false,
+    tool_call: true,
+    cost,
+    limit: { context: 1_050_000, output: 128_000 },
+  }
+}
+
 const fixture2Snapshot = [
   {
     info: {
@@ -354,6 +471,173 @@ describe("ModelsDev Service", () => {
       expect(cache.values.has(cacheKey)).toBe(false)
       const final = yield* Ref.get(state)
       expect(final.calls.length).toBe(1)
+    }),
+  )
+
+  it.live("patches missing OpenAI Flex pricing without replacing existing Flex pricing", () =>
+    Effect.gen(function* () {
+      const cache = makeCache()
+      writeCache(cache, flexFixture)
+      const state = yield* Ref.make(initialState)
+      const result = yield* provided(
+        state,
+        cache,
+        ModelsDev.Service.use((s) => s.get()),
+      )
+      const openai = result.find((snapshot) => snapshot.info.id === "openai")
+      const gpt54 = openai?.models.find((model) => model.id === "gpt-5.4")
+      const gpt54flex = openai?.models.find((model) => model.id === "gpt-5.4-flex")
+      const gpt55flex = openai?.models.find((model) => model.id === "gpt-5.5-flex")
+      const gpt6AstraFlex = openai?.models.find((model) => model.id === "gpt-6-astra-flex")
+      const gpt61SolFlex = openai?.models.find((model) => model.id === "gpt-6.1-sol-flex")
+      const gpt6SolFlex = openai?.models.find((model) => model.id === "gpt-6-sol-flex")
+      const gpt6LunaFlex = openai?.models.find((model) => model.id === "gpt-6-luna-flex")
+
+      expect(gpt54?.body).toBeUndefined()
+      expect(gpt54flex?.body).toEqual({ service_tier: "flex" })
+      expect(gpt54flex?.settings).toMatchObject({ serviceTier: "flex" })
+      expect(gpt54flex?.cost).toEqual([
+        {
+          input: Money.USDPerMillionTokens.make(1.25),
+          output: Money.USDPerMillionTokens.make(7.5),
+          cache: { read: Money.USDPerMillionTokens.make(0.125), write: Money.USDPerMillionTokens.zero },
+        },
+        {
+          tier: { type: "context", size: 272_000 },
+          input: Money.USDPerMillionTokens.make(2.5),
+          output: Money.USDPerMillionTokens.make(11.25),
+          cache: { read: Money.USDPerMillionTokens.make(0.25), write: Money.USDPerMillionTokens.zero },
+        },
+      ])
+      expect(gpt55flex?.cost).toEqual([
+        {
+          input: Money.USDPerMillionTokens.make(99),
+          output: Money.USDPerMillionTokens.make(99),
+          cache: { read: Money.USDPerMillionTokens.zero, write: Money.USDPerMillionTokens.zero },
+        },
+      ])
+      expect(gpt55flex?.settings).toMatchObject({ serviceTier: "flex" })
+      expect(gpt6AstraFlex?.cost).toEqual([
+        {
+          input: Money.USDPerMillionTokens.make(5),
+          output: Money.USDPerMillionTokens.make(25),
+          cache: {
+            read: Money.USDPerMillionTokens.make(0.5),
+            write: Money.USDPerMillionTokens.make(6.25),
+          },
+        },
+        {
+          tier: { type: "context", size: 272_000 },
+          input: Money.USDPerMillionTokens.make(10),
+          output: Money.USDPerMillionTokens.make(37.5),
+          cache: {
+            read: Money.USDPerMillionTokens.make(1),
+            write: Money.USDPerMillionTokens.make(12.5),
+          },
+        },
+      ])
+      expect(gpt61SolFlex?.modelID).toBe(Model.ID.make("gpt-6.1-sol"))
+      expect(gpt61SolFlex?.body).toEqual({ service_tier: "flex" })
+      expect(gpt61SolFlex?.settings).toMatchObject({ serviceTier: "flex" })
+      expect(gpt61SolFlex?.cost).toEqual([
+        {
+          input: Money.USDPerMillionTokens.make(1),
+          output: Money.USDPerMillionTokens.make(5),
+          cache: {
+            read: Money.USDPerMillionTokens.make(0.05),
+            write: Money.USDPerMillionTokens.make(1.25),
+          },
+        },
+        {
+          tier: { type: "context", size: 272_000 },
+          input: Money.USDPerMillionTokens.make(2),
+          output: Money.USDPerMillionTokens.make(7.5),
+          cache: {
+            read: Money.USDPerMillionTokens.make(0.1),
+            write: Money.USDPerMillionTokens.make(2.5),
+          },
+        },
+      ])
+      expect(gpt6SolFlex?.cost).toEqual([
+        {
+          input: Money.USDPerMillionTokens.make(1),
+          output: Money.USDPerMillionTokens.make(5),
+          cache: {
+            read: Money.USDPerMillionTokens.make(0.1),
+            write: Money.USDPerMillionTokens.make(1.25),
+          },
+        },
+        {
+          tier: { type: "context", size: 272_000 },
+          input: Money.USDPerMillionTokens.make(2),
+          output: Money.USDPerMillionTokens.make(7.5),
+          cache: {
+            read: Money.USDPerMillionTokens.make(0.2),
+            write: Money.USDPerMillionTokens.make(2.5),
+          },
+        },
+      ])
+      expect(gpt6LunaFlex?.cost).toEqual([
+        {
+          input: Money.USDPerMillionTokens.make(0.05),
+          output: Money.USDPerMillionTokens.make(0.25),
+          cache: {
+            read: Money.USDPerMillionTokens.make(0.005),
+            write: Money.USDPerMillionTokens.make(0.0625),
+          },
+        },
+        {
+          tier: { type: "context", size: 272_000 },
+          input: Money.USDPerMillionTokens.make(0.1),
+          output: Money.USDPerMillionTokens.make(0.375),
+          cache: {
+            read: Money.USDPerMillionTokens.make(0.01),
+            write: Money.USDPerMillionTokens.make(0.125),
+          },
+        },
+      ])
+      expect(
+        ["gpt-5.2", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "o3", "o4-mini"].map((id) => {
+          const model = openai?.models.find((item) => item.id === `${id}-flex`)
+          return [model?.cost[0].input, model?.cost[0].output, model?.cost[0].cache.read]
+        }),
+      ).toEqual([
+        [
+          Money.USDPerMillionTokens.make(0.875),
+          Money.USDPerMillionTokens.make(7),
+          Money.USDPerMillionTokens.make(0.0875),
+        ],
+        [
+          Money.USDPerMillionTokens.make(0.625),
+          Money.USDPerMillionTokens.make(5),
+          Money.USDPerMillionTokens.make(0.0625),
+        ],
+        [
+          Money.USDPerMillionTokens.make(0.625),
+          Money.USDPerMillionTokens.make(5),
+          Money.USDPerMillionTokens.make(0.0625),
+        ],
+        [
+          Money.USDPerMillionTokens.make(0.125),
+          Money.USDPerMillionTokens.make(1),
+          Money.USDPerMillionTokens.make(0.0125),
+        ],
+        [
+          Money.USDPerMillionTokens.make(0.025),
+          Money.USDPerMillionTokens.make(0.2),
+          Money.USDPerMillionTokens.make(0.0025),
+        ],
+        [
+          Money.USDPerMillionTokens.make(1),
+          Money.USDPerMillionTokens.make(4),
+          Money.USDPerMillionTokens.make(0.25),
+        ],
+        [
+          Money.USDPerMillionTokens.make(0.55),
+          Money.USDPerMillionTokens.make(2.2),
+          Money.USDPerMillionTokens.make(0.1375),
+        ],
+      ])
     }),
   )
 

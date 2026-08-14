@@ -15,6 +15,7 @@ import { createKeyed, useExtension, type MountedSession } from "../sdk"
 import { catalogModel, syncCatalog } from "./catalog"
 import { fetchSessionExport, sessionExportFilename } from "./export"
 import { createSessionContextFormatter } from "./format"
+import { formatSessionContextRaw } from "./raw"
 
 function Stat(props: { label: string; value: JSX.Element }) {
   return (
@@ -27,7 +28,7 @@ function Stat(props: { label: string; value: JSX.Element }) {
 
 function RawMessageContent(props: { message: SessionMessageInfo; onRendered: () => void }) {
   const file = createMemo(() => {
-    const contents = JSON.stringify(props.message, null, 2)
+    const contents = formatSessionContextRaw(props.message)
 
     return {
       name: `${props.message.type}-${props.message.id}.json`,

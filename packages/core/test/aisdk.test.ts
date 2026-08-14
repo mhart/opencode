@@ -263,6 +263,25 @@ it.effect("lowers chronological system updates to wrapped user messages", () =>
   }),
 )
 
+it.effect("promotes OpenAI mode body service_tier into provider options", () =>
+  Effect.gen(function* () {
+    const aisdk = yield* AISDK.Service
+    yield* aisdk.hook.sdk((event) => {
+      event.sdk = { languageModel: () => ({ provider: event.model.providerID }) }
+    })
+
+    const resolved = yield* aisdk.model({
+      ...model("@ai-sdk/openai"),
+      body: { service_tier: "flex" },
+    })
+    const prepared = yield* compileRequest(LLM.request({ model: resolved, prompt: "Hello" }))
+
+    expect(prepared.body.providerOptions).toMatchObject({
+      openai: { serviceTier: "flex" },
+    })
+  }),
+)
+
 it.effect("leaves max output tokens unset when the request omits them", () =>
   Effect.gen(function* () {
     const aisdk = yield* AISDK.Service
